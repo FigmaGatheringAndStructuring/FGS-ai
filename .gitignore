@@ -18,3 +18,7 @@ venv/
 # 데이터셋 (용량 큼, 피그마 기획 내용 포함)
 # training/datasets/*
 # !training/datasets/.gitkeep
+
+# 에디터 임시 파일
+*.swp
+*.swo

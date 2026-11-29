@@ -127,7 +127,10 @@ docker run --gpus all -it --rm -p 127.0.0.1:8001:8001 \
 pip install -r requirements.txt
 ```
 
-## 설치 (ROCm, Radeon RX 9070 / gfx1201, WSL2)
+## 설치 (ROCm, Radeon RX 9070 / gfx1201, WSL2) — 선택
+
+> 기본 실행 환경은 위의 DGX Spark(CUDA)다. 이 절은 팀원 로컬 AMD GPU에서 학습할 때만 쓴다.
+> 코드는 두 환경에서 같이 동작한다 (`inference/rocm.py`의 처리는 ROCm에서만 적용되고 CUDA에서는 아무것도 하지 않는다).
 
 Ubuntu 26.04 WSL 2 + Radeon RX 9070(`gfx1201`) + PyTorch 2.15.0 + ROCm 10.2.0에서
 GPU 역전파까지 확인한 조합이다. Windows AMD 드라이버와 WSL용 ROCDXG가 먼저 설치돼 있어야 한다.

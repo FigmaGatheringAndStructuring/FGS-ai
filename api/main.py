@@ -83,5 +83,5 @@ def health() -> dict[str, str | bool | None]:
     return {
         "status": "ok",
         "model_loaded": loaded is not None,
-        "model": loaded.config.model_id if loaded else None,
+        "model": loaded.config.display_name if loaded else None,
     }

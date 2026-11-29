@@ -13,8 +13,10 @@
 #   LORA_DROPOUT, MAX_LENGTH, MIN_PIXELS, MAX_PIXELS, DTYPE, ATTN,
 #   VAL_SIZE, OUT2_DIR, OUT12_DIR, EVAL_DIR, EVAL_ARGS
 #
-# 16GB VRAM(예: Radeon RX 9070, ROCm gfx1201) 예:
-#   MAX_LENGTH=4096 MAX_PIXELS=401408 GRAD_ACCUM=16 \
+# 기본값은 DGX Spark(CUDA, GB10) 기준이다 (bf16, sdpa).
+#
+# 16GB VRAM(예: Radeon RX 9070, ROCm gfx1201)에서는:
+#   DTYPE=float16 MAX_LENGTH=4096 MAX_PIXELS=401408 GRAD_ACCUM=16 \
 #     bash training/scripts/run_comparison.sh
 
 set -euo pipefail
@@ -27,7 +29,7 @@ OUT12_DIR="${OUT12_DIR:-training/outputs/fgs-output1-output2}"
 EVAL_DIR="${EVAL_DIR:-training/eval_results}"
 VAL_SIZE="${VAL_SIZE:-40}"
 FORCE="${FORCE:-0}"
-DTYPE="${DTYPE:-float16}"
+DTYPE="${DTYPE:-bfloat16}"
 ATTN="${ATTN:-sdpa}"
 MIN_PIXELS="${MIN_PIXELS:-401408}"
 MAX_PIXELS="${MAX_PIXELS:-1003520}"
@@ -102,7 +104,7 @@ python3 training/scripts/evaluate.py \
   --adapter "output2=$OUT2_DIR" \
   --adapter "output1_output2=$OUT12_DIR" \
   --dtype "$DTYPE" \
-  --attn "$ATTN" \h
+  --attn "$ATTN" \
   --min-pixels "$MIN_PIXELS" \
   --max-pixels "$MAX_PIXELS" \
   --output "$EVAL_DIR" \

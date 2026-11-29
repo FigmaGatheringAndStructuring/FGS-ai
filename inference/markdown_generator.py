@@ -205,7 +205,7 @@ def generate_markdown(
         prompt_tokens=prompt_tokens,
         output_tokens=output_tokens,
         elapsed_ms=elapsed_ms,
-        model_id=loaded.config.model_id,
+        model_id=loaded.config.display_name,
     )
 
 
