@@ -70,7 +70,7 @@ train_one () {
     --train "$train_file" \
     --validation "$validation_file" \
     --output "$output_dir" \
-    --epochs "${EPOCHS:-3}" \
+    --epochs "${EPOCHS:-5}" \
     --batch-size "${BATCH_SIZE:-1}" \
     --gradient-accumulation "${GRAD_ACCUM:-8}" \
     --learning-rate "${LR:-5e-7}" \
