@@ -3,8 +3,8 @@
   "answer_keys": [
     "output2"
   ],
-  "source_index": "D:\\School\\aiandfuture\\FGS-ai\\training\\datasets\\index.json",
-  "split_file": "D:\\School\\aiandfuture\\FGS-ai\\training\\datasets\\split.json",
+  "source_index": "/home/jyk09/FGS-ai/training/datasets/index.json",
+  "split_file": "/home/jyk09/FGS-ai/training/datasets/split.json",
   "val_ratio": 0.2,
   "val_size": 40,
   "seed": 42,
@@ -55,7 +55,7 @@
     "95"
   ],
   "files": {
-    "train": "D:\\School\\aiandfuture\\FGS-ai\\training\\datasets\\output2\\train.jsonl",
-    "validation": "D:\\School\\aiandfuture\\FGS-ai\\training\\datasets\\output2\\validation.jsonl"
+    "train": "/home/jyk09/FGS-ai/training/datasets/output2/train.jsonl",
+    "validation": "/home/jyk09/FGS-ai/training/datasets/output2/validation.jsonl"
   }
 }
