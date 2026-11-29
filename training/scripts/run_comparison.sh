@@ -27,7 +27,7 @@ OUT12_DIR="${OUT12_DIR:-training/outputs/fgs-output1-output2}"
 EVAL_DIR="${EVAL_DIR:-training/eval_results}"
 VAL_SIZE="${VAL_SIZE:-40}"
 FORCE="${FORCE:-0}"
-DTYPE="${DTYPE:-bfloat16}"
+DTYPE="${DTYPE:-float16}"
 ATTN="${ATTN:-sdpa}"
 MIN_PIXELS="${MIN_PIXELS:-401408}"
 MAX_PIXELS="${MAX_PIXELS:-1003520}"
@@ -42,12 +42,12 @@ if [ "${FETCH:-0}" = "1" ]; then
   (cd training/datasets && python fetch_figma.py --outdir .)
 fi
 
-python training/scripts/prepare_dataset.py \
+python3 training/scripts/prepare_dataset.py \
   --answer-keys output2 \
   --name output2 \
   --val-size "$VAL_SIZE"
 
-python training/scripts/prepare_dataset.py \
+python3 training/scripts/prepare_dataset.py \
   --answer-keys output output2 \
   --name output1_output2 \
   --val-size "$VAL_SIZE"
@@ -65,7 +65,7 @@ train_one () {
 
   echo "[TRAIN] $train_file -> $output_dir"
 
-  python training/scripts/train.py \
+  python3 training/scripts/train.py \
     --model "$MODEL" \
     --train "$train_file" \
     --validation "$validation_file" \
@@ -96,13 +96,13 @@ train_one \
 
 # ---------- 3) 비교 평가 ----------
 # 세 모델 모두 같은 output2 검증셋으로 평가한다.
-python training/scripts/evaluate.py \
+python3 training/scripts/evaluate.py \
   --model "$MODEL" \
   --validation training/datasets/output2/validation.jsonl \
   --adapter "output2=$OUT2_DIR" \
   --adapter "output1_output2=$OUT12_DIR" \
   --dtype "$DTYPE" \
-  --attn "$ATTN" \
+  --attn "$ATTN" \h
   --min-pixels "$MIN_PIXELS" \
   --max-pixels "$MAX_PIXELS" \
   --output "$EVAL_DIR" \

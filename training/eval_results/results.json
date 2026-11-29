@@ -1,0 +1,88 @@
+{
+  "model": "Qwen/Qwen3-VL-4B-Instruct",
+  "validation": "/home/jyk09/FGS-ai/training/datasets/output2/validation.jsonl",
+  "num_samples": 40,
+  "generation": {
+    "max_new_tokens": 2048,
+    "temperature": 0.0,
+    "top_p": 0.8,
+    "top_k": 20,
+    "repetition_penalty": 1.05
+  },
+  "metrics": {
+    "bertscore": true,
+    "bertscore_model": "bert-base-multilingual-cased",
+    "semantic": true,
+    "semantic_model": "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2",
+    "metric_device": "cpu",
+    "metric_batch_size": 8
+  },
+  "models": {
+    "base": {
+      "adapter": null,
+      "summary": {
+        "rouge_l_precision": 0.159876856221648,
+        "rouge_l_recall": 0.5144825830677877,
+        "rouge_l_f1": 0.23315542118143057,
+        "token_f1": 0.2562337436636663,
+        "exact_match": 0.0,
+        "length_ratio": 4.066084753159366,
+        "prediction_tokens": 86.8,
+        "reference_tokens": 21.9,
+        "prompt_tokens": 1545.4,
+        "output_tokens": 255.825,
+        "bertscore_precision": 0.6488930821418762,
+        "bertscore_recall": 0.764963997900486,
+        "bertscore_f1": 0.701658795773983,
+        "semantic_similarity": 0.6640521705150604,
+        "elapsed_seconds": 3674.997637063001,
+        "seconds_per_sample": 91.87494092657502
+      },
+      "predictions_file": "/home/jyk09/FGS-ai/training/eval_results/predictions_base.jsonl"
+    },
+    "output2": {
+      "adapter": "/home/jyk09/FGS-ai/training/outputs/fgs-output2",
+      "summary": {
+        "rouge_l_precision": 0.15893224399192935,
+        "rouge_l_recall": 0.5122504402106449,
+        "rouge_l_f1": 0.23193725084400052,
+        "token_f1": 0.2554286522686041,
+        "exact_match": 0.0,
+        "length_ratio": 4.055402441598378,
+        "prediction_tokens": 86.275,
+        "reference_tokens": 21.9,
+        "prompt_tokens": 1545.4,
+        "output_tokens": 254.375,
+        "bertscore_precision": 0.6481384739279747,
+        "bertscore_recall": 0.7640662401914596,
+        "bertscore_f1": 0.700857761502266,
+        "semantic_similarity": 0.6673983350396157,
+        "elapsed_seconds": 4085.635543135999,
+        "seconds_per_sample": 102.14088857839997
+      },
+      "predictions_file": "/home/jyk09/FGS-ai/training/eval_results/predictions_output2.jsonl"
+    },
+    "output1_output2": {
+      "adapter": "/home/jyk09/FGS-ai/training/outputs/fgs-output1-output2",
+      "summary": {
+        "rouge_l_precision": 0.1603329476025932,
+        "rouge_l_recall": 0.5122921068773116,
+        "rouge_l_f1": 0.2338426774515511,
+        "token_f1": 0.2580930267759396,
+        "exact_match": 0.0,
+        "length_ratio": 3.991128616856811,
+        "prediction_tokens": 84.725,
+        "reference_tokens": 21.9,
+        "prompt_tokens": 1545.4,
+        "output_tokens": 251.575,
+        "bertscore_precision": 0.6503468871116638,
+        "bertscore_recall": 0.7646320953965187,
+        "bertscore_f1": 0.7024061515927315,
+        "semantic_similarity": 0.6686622180044651,
+        "elapsed_seconds": 4027.372746675999,
+        "seconds_per_sample": 100.68431866689998
+      },
+      "predictions_file": "/home/jyk09/FGS-ai/training/eval_results/predictions_output1_output2.jsonl"
+    }
+  }
+}
