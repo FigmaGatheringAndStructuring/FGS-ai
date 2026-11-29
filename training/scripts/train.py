@@ -2,6 +2,7 @@ import argparse
 import json
 import math
 import os
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -21,6 +22,15 @@ from transformers import (
 
 
 ROOT = Path(__file__).resolve().parents[2]
+
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from inference.rocm import (  # noqa: E402
+    device_summary,
+    prepare_attention,
+    resolve_dtype,
+)
 
 DATASET_DIR = ROOT / "training" / "datasets"
 
@@ -50,6 +60,7 @@ class Config:
     min_pixels: int
     max_pixels: int
 
+    dtype: str = "bfloat16"
     attn_implementation: str = "sdpa"
 
 
@@ -387,6 +398,31 @@ def parse_args():
         default=8192,
     )
 
+    # bf16은 RDNA4(gfx1201)에서 네이티브다. 16GB VRAM이면 fp16도 선택 가능.
+    parser.add_argument(
+        "--dtype",
+        choices=[
+            "auto",
+            "bfloat16",
+            "float16",
+            "float32",
+        ],
+        default="bfloat16",
+    )
+
+    # 이미지 토큰 수를 결정한다. 16GB VRAM에서는 max-pixels를 낮춘다.
+    parser.add_argument(
+        "--min-pixels",
+        type=int,
+        default=401408,
+    )
+
+    parser.add_argument(
+        "--max-pixels",
+        type=int,
+        default=1003520,
+    )
+
     # sdpa: PyTorch 내장, 설치 필요 없음
     # flash_attention_2: flash-attn 패키지가 설치돼 있을 때만
     parser.add_argument(
@@ -426,9 +462,10 @@ def main():
 
         max_length=args.max_length,
 
-        min_pixels=401408,
-        max_pixels=1003520,
+        min_pixels=args.min_pixels,
+        max_pixels=args.max_pixels,
 
+        dtype=args.dtype,
         attn_implementation=args.attn,
     )
 
@@ -445,12 +482,21 @@ def main():
         max_pixels=config.max_pixels,
     )
 
+    print(f"Device: {device_summary(torch)}")
+    print(
+        f"dtype={config.dtype}, attn={config.attn_implementation}, "
+        f"max_length={config.max_length}, "
+        f"pixels={config.min_pixels}~{config.max_pixels}"
+    )
+
     print("Loading model...")
+
+    attn_implementation = prepare_attention(torch, config.attn_implementation)
 
     model = Qwen3VLForConditionalGeneration.from_pretrained(
         config.model_name,
-        torch_dtype=torch.bfloat16,
-        attn_implementation=config.attn_implementation,
+        dtype=resolve_dtype(torch, config.dtype),
+        attn_implementation=attn_implementation,
     )
 
     model.config.use_cache = False
@@ -520,7 +566,8 @@ def main():
 
         lr_scheduler_type="cosine",
 
-        bf16=True,
+        bf16=config.dtype in ("auto", "bfloat16"),
+        fp16=config.dtype == "float16",
 
         gradient_checkpointing=True,
 

@@ -40,6 +40,7 @@ import gc
 import json
 import random
 import re
+import sys
 import time
 import unicodedata
 from collections import Counter
@@ -53,6 +54,11 @@ if TYPE_CHECKING:
 
 ROOT = Path(__file__).resolve().parents[2]
 DATASET_DIR = ROOT / "training" / "datasets"
+
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from inference.rocm import device_summary, prepare_attention  # noqa: E402
 
 LEXICAL_METRIC_KEYS = (
     "rouge_l_precision",
@@ -436,13 +442,16 @@ def load_base_model(args: argparse.Namespace) -> tuple[Any, Any]:
 
     processor = AutoProcessor.from_pretrained(args.model, **processor_kwargs)
 
+    print(f"device: {device_summary(torch)}", flush=True)
+
     torch_dtype: Any = "auto" if args.dtype == "auto" else getattr(torch, args.dtype)
+    attn_implementation = prepare_attention(torch, args.attn)
 
     model = Qwen3VLForConditionalGeneration.from_pretrained(
         args.model,
         torch_dtype=torch_dtype,
         device_map=args.device_map,
-        attn_implementation=args.attn,
+        attn_implementation=attn_implementation,
     )
     model.config.use_cache = True
     model.eval()

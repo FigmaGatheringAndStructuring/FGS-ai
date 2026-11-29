@@ -4,8 +4,9 @@ uvicorn[standard]
 pydantic
 
 # inference
-# torch는 여기 넣지 않는다. CUDA 버전에 맞춰 먼저 따로 설치:
-#   pip install torch torchvision --index-url https://download.pytorch.org/whl/cu130
+# torch는 여기 넣지 않는다. GPU 환경에 맞춰 먼저 따로 설치:
+#   CUDA: pip install torch torchvision --index-url https://download.pytorch.org/whl/cu130
+#   ROCm: bash scripts/rocm_setup.sh   (Radeon RX 9070 / gfx1201 기준, README 참고)
 # (torchvision은 Qwen3-VL 프로세서가 필요로 함)
 transformers>=4.57  # Qwen3-VL 지원
 accelerate

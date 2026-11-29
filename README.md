@@ -127,6 +127,87 @@ docker run --gpus all -it --rm -p 127.0.0.1:8001:8001 \
 pip install -r requirements.txt
 ```
 
+## 설치 (ROCm, Radeon RX 9070 / gfx1201, WSL2)
+
+Ubuntu 26.04 WSL 2 + Radeon RX 9070(`gfx1201`) + PyTorch 2.15.0 + ROCm 10.2.0에서
+GPU 역전파까지 확인한 조합이다. Windows AMD 드라이버와 WSL용 ROCDXG가 먼저 설치돼 있어야 한다.
+
+```bash
+sudo apt install -y python3-venv python3-pip
+bash scripts/rocm_setup.sh
+source ~/rocm-test/venv/bin/activate
+```
+
+`scripts/rocm_setup.sh`가 하는 일:
+
+1. `~/rocm-test/tmp`를 pip 임시 디렉터리로 쓴다. WSL의 `/tmp`는 약 7.9GiB tmpfs라 PyTorch 휠을 풀 공간이 부족하다.
+2. AMD 인덱스에서 `torch[device-gfx1201]==2.15.0+rocm10.2.0`, `numpy==2.5.5`, torchvision을 설치한다.
+3. `/opt/rocm/lib/librocdxg.so`의 `undefined symbol: hsaKmtSetPersistingCacheSize` 오류를 피하려고 venv의 `librocdxg.so.1`을 가리키는 링크를 만든다.
+4. GPU 역전파와 SDPA 커널을 확인한다.
+
+수동으로 하려면:
+
+```bash
+mkdir -p "$HOME/rocm-test/tmp"
+export TMPDIR="$HOME/rocm-test/tmp"
+
+python3 -m venv "$HOME/rocm-test/venv"
+source "$HOME/rocm-test/venv/bin/activate"
+
+python -m pip install --no-cache-dir \
+  --index-url https://stable.repo.amd.com/rocm/whl-next/ \
+  'torch[device-gfx1201]==2.15.0+rocm10.2.0'
+python -m pip install --no-cache-dir --index-url https://pypi.org/simple 'numpy==2.5.5'
+python -m pip install -r requirements.txt
+
+# librocdxg 심볼 오류가 나면
+dxg=$(find "$HOME/rocm-test/venv" -name librocdxg.so.1 -print -quit)
+[ -n "$dxg" ] && ln -sfnT librocdxg.so.1 "${dxg%/*}/librocdxg.so"
+
+python - <<'PY'
+import torch
+assert torch.version.hip and torch.cuda.is_available(), "ROCm GPU를 찾을 수 없음"
+print(torch.cuda.get_device_name(0), "HIP", torch.version.hip)
+x = torch.randn(256, 256, device="cuda", requires_grad=True)
+(x @ x.T).mean().backward()
+torch.cuda.synchronize()
+print("GPU 역전파 성공")
+PY
+```
+
+정상 출력 예:
+
+```text
+AMD Radeon RX 9070 HIP 7.17.26434
+GPU 역전파 성공
+```
+
+### gfx1201 주의
+
+- `HSA_OVERRIDE_GFX_VERSION`은 설정하지 않는다. gfx1201은 ROCm 7.x부터 네이티브 지원이다.
+- SDPA의 flash/efficient 커널이 `hipErrorInvalidImage`로 죽는 사례가 있다.
+  `train.py`/`evaluate.py`/`model_loader.py`는 gfx1201에서 이 커널을 자동으로 끄고 math 백엔드로 내린다.
+  커널이 정상인 환경이면 `FGS_SDPA_FLASH=1`로 되돌린다 (`scripts/rocm_setup.sh`가 OK/실패를 알려 준다).
+  이 변수는 서버에서는 `.env`로, 학습 스크립트에서는 셸 환경 변수로 준다.
+- math 백엔드는 attention 행렬을 메모리에 만든다. 16GB VRAM에서는 `--max-length`를 4096 이하로 잡는다.
+- `NumCUPerArray` 토폴로지 경고는 무시해도 된다.
+- 8B 모델은 16GB에서 학습할 수 없다. 4B + LoRA로 진행한다.
+
+권장 환경 변수:
+
+```bash
+export PYTORCH_HIP_ALLOC_CONF=expandable_segments:True   # 단편화 완화
+export MIOPEN_USER_DB_PATH="/tmp/miopen-$USER"
+export MIOPEN_CUSTOM_CACHE_DIR="/tmp/miopen-cache-$USER"
+```
+
+16GB VRAM 학습 예:
+
+```bash
+MAX_LENGTH=4096 MAX_PIXELS=401408 GRAD_ACCUM=16 \
+  bash training/scripts/run_comparison.sh
+```
+
 ## 로컬 개발 (Windows, 모델 없이)
 
 ```bash

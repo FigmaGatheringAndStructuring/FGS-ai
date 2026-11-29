@@ -18,6 +18,8 @@ from dataclasses import dataclass
 from typing import Any
 from peft import PeftModel
 
+from .rocm import device_summary, prepare_attention
+
 logger = logging.getLogger(__name__)
 
 DEFAULT_MODEL_ID = "Qwen/Qwen3-VL-4B-Instruct"
@@ -107,16 +109,18 @@ def _load(config: ModelConfig) -> LoadedModel:
     import torch
     from transformers import AutoModelForImageTextToText, AutoProcessor
 
-    logger.info("모델 로딩 시작: %s (dtype=%s, device_map=%s, attn=%s)",
-                config.model_id, config.dtype, config.device_map, config.attn_implementation)
+    logger.info("모델 로딩 시작: %s (dtype=%s, device_map=%s, attn=%s, device=%s)",
+                config.model_id, config.dtype, config.device_map, config.attn_implementation,
+                device_summary(torch))
     started = time.perf_counter()
 
     dtype = config.dtype if config.dtype == "auto" else getattr(torch, config.dtype)
+    attn_implementation = prepare_attention(torch, config.attn_implementation)
     model = AutoModelForImageTextToText.from_pretrained(
         config.model_id,
         dtype=dtype,
         device_map=config.device_map,
-        attn_implementation=config.attn_implementation,
+        attn_implementation=attn_implementation,
     )
 
     if config.lora_model_id:
