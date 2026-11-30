@@ -72,6 +72,8 @@ fi
 
 export OMP_NUM_THREADS="${OMP_NUM_THREADS:-$(nproc)}"
 export TOKENIZERS_PARALLELISM=false
+# nohup으로 파일에 쓸 때도 로그가 바로바로 찍히게 (tail -f로 실시간 확인)
+export PYTHONUNBUFFERED=1
 # GPU 메모리 단편화를 줄여 OOM 가능성을 낮춘다.
 export PYTORCH_CUDA_ALLOC_CONF="${PYTORCH_CUDA_ALLOC_CONF:-expandable_segments:True}"
 
