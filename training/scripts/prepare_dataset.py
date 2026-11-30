@@ -64,6 +64,33 @@ SYSTEM_PROMPT = """너는 피그마(Figma) 기획 보드를 읽고 정리된 기
 - 확정되지 않았거나 의견이 갈린 내용, 물음표가 붙은 메모는 '미정 사항'에 넣는다.
 - 한국어로 작성하고, Markdown만 출력한다. 코드 블록(```)으로 감싸지 않는다."""
 
+# output1(=output) 정답은 보드를 '설명'하는 글이므로 프롬프트를 따로 쓴다.
+EXPLAIN_SYSTEM_PROMPT = """너는 피그마(Figma) 기획 보드를 읽고 보드에 적힌 내용이 무엇을 뜻하는지 설명하는 도우미다.
+입력으로 보드 페이지 전체 이미지와, 페이지의 요소 목록(프레임·섹션·그룹 등의 종류, 이름, 이미지 안에서의 위치)이 주어진다.
+
+규칙:
+- 보드의 내용(메모, 글자, 필기, 기호)은 이미지에서 정확히 읽는다.
+- 화살표, 표식, 색, 위치가 무엇을 가리키고 서로 어떻게 이어지는지 근거와 함께 설명한다.
+- 보드에서 확인할 수 없는 것은 지어내지 말고 판단할 수 없다고 말한다.
+- 한국어로 작성하고, Markdown만 출력한다. 코드 블록(```)으로 감싸지 않는다."""
+
+DOCUMENT_INSTRUCTION = (
+    "위 Figma 페이지를 분석해서 정리된 기획 문서를 Markdown으로 작성해줘. "
+    "첫 줄은 '#'으로 시작하는 제목으로 하고, 답변을 코드 블록으로 감싸지 마."
+)
+
+EXPLAIN_INSTRUCTION = (
+    "위 Figma 페이지에 있는 메모, 필기, 화살표, 표식이 각각 무엇을 뜻하고 "
+    "서로 어떻게 연결되는지 설명해줘. 첫 줄은 '#'으로 시작하는 제목으로 하고, "
+    "보드에서 확인할 수 없는 것은 판단할 수 없다고 말해. 답변을 코드 블록으로 감싸지 마."
+)
+
+# 정답 종류별 (시스템 프롬프트, 요청 문장)
+PROMPTS: dict[str, tuple[str, str]] = {
+    "output": (EXPLAIN_SYSTEM_PROMPT, EXPLAIN_INSTRUCTION),  # output1: 설명
+    "output2": (SYSTEM_PROMPT, DOCUMENT_INSTRUCTION),  # output2: 기획 문서 (서비스와 같은 방식)
+}
+
 
 # ---------------- 레이아웃 텍스트 (inference/markdown_generator.py와 같은 형식) ----------------
 
@@ -161,7 +188,11 @@ def build_layout_text(layout: dict[str, Any], image_size: tuple[int, int]) -> st
     return "\n".join(lines)
 
 
-def build_user_prompt(layout: dict[str, Any], image_size: tuple[int, int]) -> str:
+def build_user_prompt(
+    layout: dict[str, Any],
+    image_size: tuple[int, int],
+    instruction: str = DOCUMENT_INSTRUCTION,
+) -> str:
     file_name = layout.get("file_name") or ""
     page_name = layout.get("page_name") or ""
 
@@ -177,7 +208,7 @@ def build_user_prompt(layout: dict[str, Any], image_size: tuple[int, int]) -> st
 요소 목록 (형식: - [종류] 이름 (이미지 안의 x, y, 너비, 높이)):
 {layout_text}
 
-위 Figma 페이지를 분석해서 정리된 기획 문서를 Markdown으로 작성해줘. 첫 줄은 '#'으로 시작하는 제목으로 하고, 답변을 코드 블록으로 감싸지 마."""
+{instruction}"""
 
 
 # ---------------- 이미지 크기 ----------------
@@ -426,19 +457,25 @@ def build_sample(
         else f"fgs-{sample['label']}"
     )
 
+    system_prompt, instruction = PROMPTS.get(
+        answer_key,
+        (SYSTEM_PROMPT, DOCUMENT_INSTRUCTION),
+    )
+
     return {
         "id": sample_id,
         "label": sample["label"],
         "answer_key": answer_key,
+        "task": "explain" if answer_key == "output" else "document",
         "image": image_field,
         "messages": [
             {
                 "role": "system",
-                "content": SYSTEM_PROMPT,
+                "content": system_prompt,
             },
             {
                 "role": "user",
-                "content": build_user_prompt(layout, image_size),
+                "content": build_user_prompt(layout, image_size, instruction),
             },
             {
                 "role": "assistant",
