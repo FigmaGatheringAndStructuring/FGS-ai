@@ -158,11 +158,11 @@ train_one () {
     --epochs "${EPOCHS:-3}" \
     --batch-size "${BATCH_SIZE:-1}" \
     --gradient-accumulation "${GRAD_ACCUM:-8}" \
-    --learning-rate "${LR:-5e-7}" \
+    --learning-rate "${LR:-1e-4}" \
     --lora-r "${LORA_R:-16}" \
     --lora-alpha "${LORA_ALPHA:-32}" \
     --lora-dropout "${LORA_DROPOUT:-0.05}" \
-    --max-length "${MAX_LENGTH:-2048}" \
+    --max-length "${MAX_LENGTH:-8192}" \
     --min-pixels "$MIN_PIXELS" \
     --max-pixels "$MAX_PIXELS" \
     --dtype "$DTYPE" \
