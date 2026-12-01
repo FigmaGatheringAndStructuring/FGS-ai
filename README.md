@@ -78,6 +78,21 @@ MoEMoE뀽의 AI 서버. Axum 백엔드만 호출하는 내부 서버다.
 생성은 GPU 하나에서 한 번에 하나씩 처리한다. 요청 하나에 수십 초가 걸릴 수 있으므로
 Axum의 HTTP 클라이언트 타임아웃은 넉넉하게(예: 10분) 잡는다.
 
+### 스트리밍 (`"stream": true`)
+
+요청 본문에 `"stream": true`를 넣으면 `text/event-stream`(SSE)으로 응답한다. 응답이 바로 시작되고
+15초마다 `: ping`을 보내므로 Cloudflare 터널의 100초 제한(524)에 걸리지 않는다.
+
+```
+event: start   data: {"model": "..."}
+event: token   data: {"text": "..."}          (여러 번)
+event: done    data: {stream:false 응답과 같은 JSON}
+event: error   data: {"error": "..."}
+```
+
+`done`의 `markdown`이 후처리된 최종본이다. 연결이 끊기면 서버는 생성을 멈춘다.
+자세한 형식은 `/docs`의 `/generate` 설명 참고. 서버에서 확인: `python scripts/smoke_test.py --stream`
+
 ### `GET /health`
 
 ```json

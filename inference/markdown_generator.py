@@ -209,6 +209,36 @@ def generate_markdown(
     )
 
 
+def _prepare_inputs(loaded: model_loader.LoadedModel, image: Image.Image, user_prompt: str) -> tuple[Any, int]:
+    """채팅 템플릿을 적용해 모델 입력을 만든다. (입력 텐서, 입력 토큰 수)"""
+    model: Any = loaded.model
+    processor: Any = loaded.processor
+
+    messages = [
+        {"role": "system", "content": [{"type": "text", "text": SYSTEM_PROMPT}]},
+        {"role": "user", "content": [{"type": "image"}, {"type": "text", "text": user_prompt}]},
+    ]
+    prompt = processor.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
+    inputs = processor(text=[prompt], images=[image], return_tensors="pt").to(model.device)
+    return inputs, int(inputs["input_ids"].shape[1])
+
+
+def _generation_kwargs(config: GenerationConfig) -> dict[str, Any]:
+    gen_kwargs: dict[str, Any] = {
+        "max_new_tokens": config.max_new_tokens,
+        "repetition_penalty": config.repetition_penalty,
+    }
+    if config.temperature > 0:
+        gen_kwargs.update(do_sample=True, temperature=config.temperature,
+                          top_p=config.top_p, top_k=config.top_k)
+    else:
+        gen_kwargs["do_sample"] = False
+    return gen_kwargs
+
+
+_OOM_MESSAGE = "GPU 메모리가 부족합니다. QWEN_MAX_PIXELS를 줄이거나 더 작은 모델을 쓰세요"
+
+
 def _run_model(
     loaded: model_loader.LoadedModel,
     image: Image.Image,
@@ -220,34 +250,164 @@ def _run_model(
 
     model: Any = loaded.model
     processor: Any = loaded.processor
-
-    messages = [
-        {"role": "system", "content": [{"type": "text", "text": SYSTEM_PROMPT}]},
-        {"role": "user", "content": [{"type": "image"}, {"type": "text", "text": user_prompt}]},
-    ]
-    prompt = processor.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
-    inputs = processor(text=[prompt], images=[image], return_tensors="pt").to(model.device)
-    prompt_tokens = int(inputs["input_ids"].shape[1])
-
-    gen_kwargs: dict[str, Any] = {
-        "max_new_tokens": config.max_new_tokens,
-        "repetition_penalty": config.repetition_penalty,
-    }
-    if config.temperature > 0:
-        gen_kwargs.update(do_sample=True, temperature=config.temperature,
-                          top_p=config.top_p, top_k=config.top_k)
-    else:
-        gen_kwargs["do_sample"] = False
+    inputs, prompt_tokens = _prepare_inputs(loaded, image, user_prompt)
 
     try:
         with torch.inference_mode():
-            output_ids = model.generate(**inputs, **gen_kwargs)
+            output_ids = model.generate(**inputs, **_generation_kwargs(config))
     except torch.cuda.OutOfMemoryError as e:
         torch.cuda.empty_cache()
-        raise ModelUnavailableError(
-            "GPU 메모리가 부족합니다. QWEN_MAX_PIXELS를 줄이거나 더 작은 모델을 쓰세요"
-        ) from e
+        raise ModelUnavailableError(_OOM_MESSAGE) from e
 
     new_ids = output_ids[:, prompt_tokens:]
     text = processor.batch_decode(new_ids, skip_special_tokens=True, clean_up_tokenization_spaces=False)[0]
     return text, prompt_tokens, int(new_ids.shape[1])
+
+
+# ---------------- 스트리밍 ----------------
+#
+# stream_markdown()은 아래 이벤트를 순서대로 내보낸다. (종류, 데이터)
+#   ("ping",  None)                         대기 중 연결 유지용. 생성이 시작되기 전에도 일정 간격으로 보낸다
+#   ("start", {"model": ...})               모델이 준비되어 생성을 시작함
+#   ("token", {"text": ...})                새로 생성된 글자 조각
+#   ("done",  GenerationResult)             생성 완료 (후처리된 전체 문서와 사용량)
+#   ("error", {"error": ...})               실패. 이 이벤트 다음에는 아무것도 오지 않는다
+
+STREAM_HEARTBEAT_SECONDS = float(os.getenv("STREAM_HEARTBEAT_SECONDS", "15"))
+
+
+def _run_model_stream(
+    loaded: model_loader.LoadedModel,
+    image: Image.Image,
+    user_prompt: str,
+    config: GenerationConfig,
+    cancel: threading.Event,
+):
+    """생성되는 글자를 ("token", text)로 내보내고, 마지막에 ("final", (전체, 입력 토큰, 출력 토큰))."""
+    import torch
+    from transformers import StoppingCriteria, StoppingCriteriaList, TextIteratorStreamer
+
+    model: Any = loaded.model
+    processor: Any = loaded.processor
+    inputs, prompt_tokens = _prepare_inputs(loaded, image, user_prompt)
+
+    streamer = TextIteratorStreamer(
+        processor.tokenizer, skip_prompt=True, skip_special_tokens=True,
+        clean_up_tokenization_spaces=False,
+    )
+
+    class _StopWhenCancelled(StoppingCriteria):
+        # 요청한 쪽 연결이 끊기면 GPU를 계속 쓰지 않도록 생성을 멈춘다
+        def __call__(self, input_ids, scores, **kwargs):  # noqa: ANN001
+            return cancel.is_set()
+
+    outcome: dict[str, Any] = {}
+
+    def generate() -> None:
+        try:
+            with torch.inference_mode():
+                outcome["ids"] = model.generate(
+                    **inputs, **_generation_kwargs(config),
+                    streamer=streamer,
+                    stopping_criteria=StoppingCriteriaList([_StopWhenCancelled()]),
+                )
+        except BaseException as e:  # noqa: BLE001 - 아래에서 다시 올린다
+            outcome["error"] = e
+            streamer.end()  # 글자를 기다리는 쪽이 멈추지 않게
+
+    thread = threading.Thread(target=generate, name="qwen-generate", daemon=True)
+    thread.start()
+
+    parts: list[str] = []
+    for text in streamer:
+        if text:
+            parts.append(text)
+            yield "token", text
+    thread.join()
+
+    error = outcome.get("error")
+    if error is not None:
+        if isinstance(error, torch.cuda.OutOfMemoryError):
+            torch.cuda.empty_cache()
+            raise ModelUnavailableError(_OOM_MESSAGE) from error
+        raise error
+
+    output_tokens = int(outcome["ids"].shape[1]) - prompt_tokens
+    yield "final", ("".join(parts), prompt_tokens, output_tokens)
+
+
+def stream_markdown(
+    layout: FigmaPageLayout,
+    elements: list[FigmaPageElement],
+    image: Image.Image,
+    config: GenerationConfig | None = None,
+    heartbeat: float | None = None,
+):
+    """generate_markdown()의 스트리밍 버전. 위 이벤트를 내보내는 동기 제너레이터."""
+    import queue
+
+    config = config or GenerationConfig.from_env()
+    heartbeat = heartbeat or STREAM_HEARTBEAT_SECONDS
+    user_prompt = build_user_prompt(layout, elements, image.size, config.max_layout_text_chars)
+
+    events: queue.Queue = queue.Queue()
+    cancel = threading.Event()
+
+    def worker() -> None:
+        if not _gpu_lock.acquire(timeout=config.queue_timeout):
+            events.put(("error", {"error": f"{config.queue_timeout:.0f}초 동안 차례가 오지 않았습니다"}))
+            events.put(("end", None))
+            return
+        try:
+            if cancel.is_set():
+                return
+            try:
+                loaded = model_loader.load_model()
+            except Exception as e:  # noqa: BLE001
+                logger.exception("모델 로딩 실패")
+                events.put(("error", {"error": f"모델을 불러오지 못했습니다: {e}"}))
+                return
+
+            events.put(("start", {"model": loaded.config.display_name}))
+            started = time.perf_counter()
+            for kind, payload in _run_model_stream(loaded, image, user_prompt, config, cancel):
+                if kind == "token":
+                    events.put(("token", {"text": payload}))
+                    continue
+                text, prompt_tokens, output_tokens = payload
+                elapsed_ms = int((time.perf_counter() - started) * 1000)
+                logger.info("스트리밍 생성 완료: %dms, 입력 %d토큰, 출력 %d토큰%s",
+                            elapsed_ms, prompt_tokens, output_tokens, " (취소됨)" if cancel.is_set() else "")
+                events.put(("done", GenerationResult(
+                    markdown=postprocess(text),
+                    prompt_tokens=prompt_tokens,
+                    output_tokens=output_tokens,
+                    elapsed_ms=elapsed_ms,
+                    model_id=loaded.config.display_name,
+                )))
+        except ModelUnavailableError as e:
+            events.put(("error", {"error": str(e)}))
+        except Exception as e:  # noqa: BLE001
+            logger.exception("스트리밍 생성 중 오류")
+            events.put(("error", {"error": f"서버 내부 오류: {type(e).__name__}"}))
+        finally:
+            _gpu_lock.release()
+            events.put(("end", None))
+
+    threading.Thread(target=worker, name="stream-worker", daemon=True).start()
+
+    try:
+        while True:
+            try:
+                kind, payload = events.get(timeout=heartbeat)
+            except queue.Empty:
+                yield "ping", None
+                continue
+            if kind == "end":
+                return
+            yield kind, payload
+            if kind in ("done", "error"):
+                return
+    finally:
+        # 클라이언트 연결이 끊겨 제너레이터가 닫히면 생성을 멈춘다
+        cancel.set()

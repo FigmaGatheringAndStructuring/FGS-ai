@@ -9,7 +9,7 @@
 3) FGS-backend에서 받은 레이아웃 + 렌더 이미지로
    python scripts/smoke_test.py --image page.png --layout layout.json
 
-옵션: --url http://127.0.0.1:8001  --api-key <AI_API_KEY>  --out result.md  --dry-run
+옵션: --url http://127.0.0.1:8001  --api-key <AI_API_KEY>  --out result.md  --dry-run  --stream
 """
 
 from __future__ import annotations
@@ -104,6 +104,32 @@ def to_b64(img: Image.Image) -> str:
     return base64.b64encode(buf.getvalue()).decode()
 
 
+def read_stream(response, started: float) -> dict:
+    """SSE를 읽으면서 글자를 바로 출력하고, done 이벤트의 결과를 돌려준다."""
+    event, first_token = None, True
+    for raw in response:
+        line = raw.decode("utf-8").rstrip("\r\n")
+        if line.startswith(":"):
+            print(f"  (ping {time.time() - started:.0f}s)", flush=True)
+        elif line.startswith("event: "):
+            event = line[7:]
+        elif line.startswith("data: "):
+            data = json.loads(line[6:])
+            if event == "start":
+                print(f"[start {time.time() - started:.1f}s] {data['model']}", flush=True)
+            elif event == "token":
+                if first_token:
+                    print(f"[첫 글자 {time.time() - started:.1f}s]\n", flush=True)
+                    first_token = False
+                print(data["text"], end="", flush=True)
+            elif event == "done":
+                print("\n", flush=True)
+                return data
+            elif event == "error":
+                sys.exit(f"\n스트림 오류: {data['error']}")
+    sys.exit("\n스트림이 done 없이 끝났습니다")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--url", default="http://127.0.0.1:8001")
@@ -113,6 +139,7 @@ def main() -> None:
     ap.add_argument("--out", default="result.md")
     ap.add_argument("--timeout", type=int, default=900)
     ap.add_argument("--dry-run", action="store_true", help="요청은 보내지 않고 예시 이미지만 저장")
+    ap.add_argument("--stream", action="store_true", help="stream:true(SSE)로 받아 글자가 생성되는 대로 출력")
     args = ap.parse_args()
 
     expected: list[str] = []
@@ -139,14 +166,14 @@ def main() -> None:
     headers = {"Content-Type": "application/json"}
     if args.api_key:
         headers["X-API-Key"] = args.api_key
-    body = json.dumps({"layout": layout, "image": to_b64(img)}).encode()
+    body = json.dumps({"layout": layout, "image": to_b64(img), "stream": args.stream}).encode()
     req = urllib.request.Request(f"{args.url}/generate", data=body, headers=headers)
 
-    print(f"생성 요청 중... (이미지 {img.width}x{img.height}, 요소 {len(layout['elements'])}개)")
+    print(f"생성 요청 중... (이미지 {img.width}x{img.height}, 요소 {len(layout['elements'])}개, stream={args.stream})")
     started = time.time()
     try:
         with urllib.request.urlopen(req, timeout=args.timeout) as r:
-            res = json.load(r)
+            res = read_stream(r, started) if args.stream else json.load(r)
     except urllib.error.HTTPError as e:
         sys.exit(f"오류 {e.code}: {e.read().decode()}")
     elapsed = time.time() - started

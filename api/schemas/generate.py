@@ -33,6 +33,9 @@ class FigmaPageLayout(BaseModel):
 class GenerateRequest(BaseModel):
     layout: FigmaPageLayout
     image: str = Field(min_length=1)  # 렌더 PNG의 base64 (data:image/png;base64, 접두어 허용)
+    # true면 text/event-stream(SSE)으로 생성되는 글자를 바로바로 보낸다.
+    # 응답이 즉시 시작되므로 Cloudflare 100초 제한(524)에 걸리지 않는다.
+    stream: bool = False
 
 
 class Usage(BaseModel):
